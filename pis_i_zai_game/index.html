@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#17172d">
+<title>Пись & Зай — наша история</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Nunito:wght@400;600;700;800&display=swap');
+:root{--ink:#fff1fa;--pink:#ff9bc8;--deep:#17172d;--panel:#282544;--line:#8e719d}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% 0,#393052,#17172d 70%);color:var(--ink);font-family:Nunito,system-ui,sans-serif;display:flex;justify-content:center;align-items:center;padding:12px}
+.app{width:min(100%,850px);background:#211e39;border:3px solid #78608e;border-radius:18px;padding:12px;box-shadow:0 18px 60px #080713aa}
+header{text-align:center;padding:7px 4px 10px}h1{font:clamp(15px,4vw,24px)/1.5 'Press Start 2P',monospace;color:#ffc1dd;text-shadow:3px 3px #8e477c;margin:0 0 7px}.sub{color:#d9c9ed;font-size:12px;letter-spacing:1px}
+.hud{display:flex;justify-content:space-between;gap:8px;padding:7px 2px;color:#e3d3ee;font-size:12px}
+.screen{position:relative;border:4px solid #9a7ba6;border-radius:10px;overflow:hidden;background:#27233f}
+canvas{display:block;width:100%;height:auto;image-rendering:pixelated;touch-action:none}
+.gamebar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 2px 0;color:#cbb9db;font-size:12px}
+.dialog{background:linear-gradient(135deg,#342b50,#25213d);border:2px solid #a17ea9;border-radius:12px;padding:12px;margin-top:9px;min-height:116px;box-shadow:inset 0 0 0 2px #ffffff0a}
+.speaker{font:10px 'Press Start 2P',monospace;color:#ffacd0;margin-bottom:9px}.message{font-size:15px;line-height:1.45;min-height:42px}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+button{border:2px solid #d99ac2;background:#513b66;color:white;border-radius:9px;padding:10px 13px;font:700 14px Nunito;cursor:pointer;box-shadow:0 3px 0 #251b36}
+button:active{transform:translateY(2px);box-shadow:0 1px 0 #251b36}button.primary{background:#a84e83;border-color:#ffc1dd}button:disabled{opacity:.4}
+.playrow{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center}
+.controls{display:grid;grid-template-columns:repeat(3,43px);grid-template-rows:repeat(2,38px);gap:4px}
+.controls button{padding:0;font-size:17px;background:#403657;touch-action:none}.controls .up{grid-column:2}.controls .left{grid-column:1;grid-row:2}.controls .down{grid-column:2;grid-row:2}.controls .right{grid-column:3;grid-row:2}
+.hint{text-align:center;color:#b9a9ce;font-size:11px;margin-top:5px}
+.footer{text-align:center;color:#9e8eaf;font-size:10px;margin-top:10px}
+#toast{color:#ffd4e8;font-size:12px;min-height:16px}
+@media(max-width:420px){body{padding:5px}.app{padding:8px}.playrow{grid-template-columns:1fr auto}.controls{grid-template-columns:repeat(3,38px);grid-template-rows:repeat(2,34px)}.message{font-size:14px}}
+</style>
+</head>
+<body>
+<main class="app">
+<header><h1>ПИСЬ & ЗАЙ</h1><div class="sub">ОДНА ИСТОРИЯ · ДВА ЧЕЛОВЕКА</div></header>
+<div class="hud"><span id="chapter">ПРОЛОГ</span><span id="progress">♡ 0 / 5 воспоминаний</span></div>
+<div class="screen"><canvas id="game" width="384" height="216" aria-label="Пиксельная игровая сцена"></canvas></div>
+<div class="gamebar"><span id="location">Главное меню</span><span id="toast"></span></div>
+<div class="playrow">
+  <div>
+    <div class="controls" aria-label="Управление персонажем">
+      <button class="up" data-dir="up">▲</button><button class="left" data-dir="left">◀</button><button class="down" data-dir="down">▼</button><button class="right" data-dir="right">▶</button>
+    </div><div class="hint">Двигайся кнопками или стрелками · рядом с объектом нажми «Осмотреть»</div>
+  </div>
+  <button id="interact" disabled>Осмотреть</button>
+</div>
+<section class="dialog"><div class="speaker" id="speaker">ИСТОРИЯ</div><div class="message" id="message">У каждой большой истории есть маленькое начало. Нажми «Начать», чтобы открыть вашу.</div><div class="actions" id="actions"><button class="primary" id="start">Начать игру</button><button id="continue" style="display:none">Продолжить</button></div></section>
+<div class="footer">Сделано с любовью для Алисы · 03.08.2026</div>
+</main>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+const W=384,H=216;
+let scene='title',px=46,py=150,started=false,chapter=0,memories=new Set(),dialogOpen=false,near=null;
+const saved=(()=>{try{return JSON.parse(localStorage.getItem('pis-zai-save')||'null')}catch(e){return null}})();
+const scenes=[
+ {id:'chat',name:'Переписка',chapter:'ГЛАВА 1 · СООБЩЕНИЕ',start:[40,160],objects:[{id:'phone',x:290,y:130,label:'Телефон',text:'Ты смотрел её истории в Telegram, потом подписался на канал. И однажды Алиса написала: «Интересно стало?)» Так началось всё.',memory:0}]},
+ {id:'walk',name:'Летние прогулки',chapter:'ГЛАВА 2 · ПРОГУЛКИ',start:[35,165],objects:[{id:'lamps',x:300,y:115,label:'Фонари',text:'Вы гуляли каждый день. Улицы, разговоры и ещё пять минут вместе — обычные вечера постепенно становились самыми любимыми.',memory:1}]},
+ {id:'yard',name:'Тот самый дворик',chapter:'ГЛАВА 3 · ПЕРВЫЙ ПОЦЕЛУЙ',start:[45,165],objects:[{id:'bench',x:210,y:144,label:'Скамейка',text:'Уже стемнело. Вы сидели на этой скамейке очень близко, долго не решаясь поцеловаться. И тут Алиса сама потянулась к тебе. Тот самый первый поцелуй.',memory:2}]},
+ {id:'park',name:'Эко-парк · Саранск',chapter:'ГЛАВА 4 · 3 АВГУСТА',start:[42,165],objects:[{id:'treebench',x:210,y:145,label:'Скамейка под деревом',text:'3 августа 2026 года, 21:30. Эко-парк Саранска. Под деревом, на скамейке у реки, ты предложил Алисе быть вместе. С этого вечера вы — пара.',memory:3}]},
+ {id:'final',name:'Наша маленькая вселенная',chapter:'ГЛАВА 5 · ДАЛЬШЕ — ВМЕСТЕ',start:[70,165],objects:[{id:'heart',x:260,y:105,label:'Сердце',text:'Алиса, спасибо, что однажды написала «Интересно стало?)». Я бы снова выбрал тот первый разговор, каждую прогулку и каждый момент рядом с тобой. Люблю тебя, зай. Твой Пись ♥',memory:4}]}
+];
+function save(){try{localStorage.setItem('pis-zai-save',JSON.stringify({chapter,memories:[...memories],started}))}catch(e){}}
+function rect(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(Math.round(x),Math.round(y),w,h)}
+function txt(t,x,y,c='#fff',size=8){ctx.fillStyle=c;ctx.font=`${size}px monospace`;ctx.fillText(t,x,y)}
+function star(x,y,c='#fff0d0'){rect(x,y,2,2,c)}
+function tree(x,y,autumn=false){rect(x-3,y+13,7,23,'#654638');let a=autumn?'#78513e':'#28634f',b=autumn?'#a56a45':'#39805b';rect(x-18,y-3,36,22,a);rect(x-12,y-13,25,20,b);rect(x-7,y-18,15,12,a);rect(x-12,y,5,4,'#6fa36a')}
+function bench(x,y){rect(x,y,42,5,'#8e573d');rect(x+2,y+7,38,4,'#b77950');rect(x+5,y+11,4,12,'#604536');rect(x+33,y+11,4,12,'#604536')}
+function person(x,y,girl=false){ // pixel-art chibi based on user's reference illustration
+ const hair=girl?'#49302a':'#b9824f',skin='#f2c5a6';
+ // hair/head
+ rect(x+4,y,13,5,hair);rect(x+2,y+4,17,13,skin);rect(x+1,y+3,4,13,hair);rect(x+16,y+3,5,13,hair);
+ rect(x+4,y+2,14,4,hair);rect(x+6,y+9,2,2,'#352438');rect(x+14,y+9,2,2,'#352438');rect(x+10,y+13,3,1,'#c87983');
+ if(girl){rect(x+1,y+15,20,11,'#f1eee9');rect(x+2,y+16,3,8,'#d7d1d1');rect(x+16,y+16,3,8,'#d7d1d1');rect(x+2,y+25,8,7,'#22202b');rect(x+12,y+25,8,7,'#22202b');}
+ else{rect(x+2,y+15,19,12,'#85858c');rect(x+2,y+22,19,6,'#9b3346');rect(x+2,y+27,8,6,'#eee9e5');rect(x+13,y+27,8,6,'#eee9e5');rect(x+2,y+32,7,2,'#eee');rect(x+13,y+32,8,2,'#eee');}
+}
+function water(y){rect(0,y,W,H-y,'#315a70');for(let i=0;i<16;i++){let xx=(i*37+12)%W;rect(xx,y+8+(i%5)*8,18,2,'#54869a');if(i%3===0)rect(xx+5,y+19,10,1,'#a4a1b9')}}
+function drawTitle(){rect(0,0,W,H,'#24213e');for(let i=0;i<65;i++)star((i*71)%W,(i*37)%H,i%4?'#d7c6f4':'#fff0c8');rect(0,157,W,59,'#34304d');tree(80,144,true);txt('PIS & ZAI',133,74,'#ffc1dd',18);txt('НАША ИСТОРИЯ',133,92,'#e5c8ec',9);person(155,122);person(180,122,true);txt('♥',173,111,'#ff8fc4',12)}
+function drawChat(){rect(0,0,W,H,'#292744');rect(0,152,W,64,'#3a354e');rect(42,22,300,125,'#51496c');rect(50,30,284,109,'#e8deeb');rect(62,41,95,14,'#9682ae');rect(62,64,205,20,'#c9b9d5');rect(62,91,252,31,'#a8c9b5');txt('интересно стало?)',72,111,'#44364f',10);person(300,160,true);person(px,py)}
+function drawWalk(){rect(0,0,W,H,'#33314d');rect(0,130,W,86,'#4d6c55');rect(0,166,W,50,'#3c4b4a');for(let i=0;i<5;i++){let bx=12+i*78;rect(bx,42,52,93,'#716c86');for(let j=0;j<3;j++)for(let k=0;k<4;k++)rect(bx+7+j*15,51+k*19,8,10,'#f2c99e')}for(let i=0;i<6;i++)tree(i*72+35,130);rect(0,177,W,2,'#897b66');person(px,py);person(px+27,py,true)}
+function drawYard(){rect(0,0,W,H,'#171a35');rect(0,112,W,104,'#30364a');rect(18,18,140,106,'#5b586f');rect(24,25,128,92,'#77718b');for(let i=0;i<4;i++)for(let j=0;j<3;j++)rect(32+i*31,34+j*23,14,13,'#e7c89e');rect(0,173,W,43,'#354d43');tree(325,142);bench(170,151);rect(0,190,W,26,'#293a39');person(px,py);person(px+24,py,true);rect(202,145,3,2,'#ffb3d2')}
+function drawPark(){rect(0,0,W,H,'#202846');for(let i=0;i<60;i++)star((i*53)%W,(i*29)%125,i%4?'#d6d5f1':'#fff0d0');rect(0,102,W,114,'#42664f');water(142);for(let i=0;i<7;i++)rect(i*58,112+(i%2)*4,48,3,'#6d9562');tree(90,123,true);tree(350,119);bench(180,151);rect(0,136,W,3,'#5c805b');person(px,py);person(px+25,py,true);txt('03.08.2026 · 21:30',128,23,'#ffe0ec',9)}
+function drawFinal(){rect(0,0,W,H,'#17172f');for(let i=0;i<70;i++)star((i*47)%W,(i*31)%H,i%3?'#fff0d0':'#ffb8d7');rect(0,175,W,41,'#34314c');tree(70,167,true);person(151,144);person(178,144,true);txt('♥',170,130,'#ff8fc4',18);txt('TO BE CONTINUED...',126,43,'#ffc1dd',9)}
+function draw(){ctx.clearRect(0,0,W,H);({title:drawTitle,chat:drawChat,walk:drawWalk,yard:drawYard,park:drawPark,final:drawFinal}[scene]||drawTitle)();if(scene!=='title'){let s=scenes.find(v=>v.id===scene);if(s){let o=s.objects[0];let d=Math.hypot((px+10)-o.x,(py+15)-o.y);near=d<43;$('interact').disabled=!near;}}}
+function updateHud(){let s=scenes.find(v=>v.id===scene);$('chapter').textContent=s?s.chapter:'ПРОЛОГ';$('location').textContent=s?s.name:'Главное меню';$('progress').textContent=`♡ ${memories.size} / 5 воспоминаний`;draw()}
+function say(speaker,message,buttons=[]){$('speaker').textContent=speaker;$('message').textContent=message;let a=$('actions');a.innerHTML='';buttons.forEach(b=>{let el=document.createElement('button');el.textContent=b.label;if(b.primary)el.className='primary';el.onclick=b.run;a.append(el)});dialogOpen=true}
+function enter(i){chapter=i;let s=scenes[i];scene=s.id;px=s.start[0];py=s.start[1];updateHud();say('ИСТОРИЯ',i===0?'Ты оказался в начале вашей истории. Осмотрись и найди телефон — там ждёт первое воспоминание.':'Ты пришёл в новую главу. Исследуй локацию и найди её главное воспоминание.',[{label:'Понятно',primary:true,run:()=>{dialogOpen=false;draw()}}]);save()}
+function interact(){let s=scenes.find(v=>v.id===scene);if(!s||!near)return;let o=s.objects[0];if(o.memory===4||o.memory>=0){memories.add(o.memory);save();updateHud()}say(o.label.toUpperCase(),o.text,[{label:'Дальше →',primary:true,run:()=>{dialogOpen=false;if(chapter<4)enter(chapter+1);else{say('ПИСЬ ♥','Это не конец игры. Это только начало вашей общей истории.',[{label:'С начала',primary:true,run:()=>enter(0)}]);}}},{label:'Остаться здесь',run:()=>{dialogOpen=false;draw()}}])}
+function move(dx,dy){if(!started||dialogOpen||scene==='title')return;px=Math.max(4,Math.min(W-26,px+dx));py=Math.max(45,Math.min(H-38,py+dy));draw()}
+$('start').onclick=()=>{started=true;enter(0);$('start').style.display='none';$('continue').style.display='inline-block'};
+$('continue').onclick=()=>{started=true;let i=Math.min(chapter,4);enter(i)};
+$('interact').onclick=interact;
+document.addEventListener('keydown',e=>{if(e.key==='ArrowLeft')move(-5,0);if(e.key==='ArrowRight')move(5,0);if(e.key==='ArrowUp')move(0,-5);if(e.key==='ArrowDown')move(0,5);if(e.key===' '||e.key==='Enter'){if(near&&!dialogOpen)interact()}});
+document.querySelectorAll('[data-dir]').forEach(b=>{const d=b.dataset.dir,delta={up:[0,-5],down:[0,5],left:[-5,0],right:[5,0]}[d];let timer;const go=()=>move(...delta);b.addEventListener('pointerdown',e=>{e.preventDefault();go();timer=setInterval(go,105)});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>clearInterval(timer)))});
+if(saved){chapter=Math.min(saved.chapter||0,4);memories=new Set(saved.memories||[]);$('continue').style.display='inline-block';$('progress').textContent=`♡ ${memories.size} / 5 воспоминаний`}
+draw();
+</script>
+</body></html>
